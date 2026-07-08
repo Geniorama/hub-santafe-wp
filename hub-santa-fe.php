@@ -19,8 +19,43 @@ define( 'SF_VERSION', '2.0.0' );
  * ============================================================ */
 function sf_key()       { $k = trim( (string) get_option( 'sf_key', '123' ) ); return $k !== '' ? $k : '123'; }
 function sf_base()      { return 'https://www.thesportsdb.com/api/v1/json/' . rawurlencode( sf_key() ); }
-function sf_team_id()   { return (int) get_option( 'sf_team', 137621 ); }   // Independiente Santa Fe
-function sf_league_id() { return (int) get_option( 'sf_league', 4497 ); }   // Colombia Categoría Primera A
+
+/* ------------------------------------------------------------
+ * Equipos soportados por los shortcodes (parámetro equipo="…").
+ * 'match' = fragmentos de nombre (minúsculas, sin tildes tolerado)
+ * para detectar al equipo en los partidos/tabla de la API.
+ * 'theme' = clase de color: red (Santa Fe) | blue (Millonarios) | green (Nacional).
+ * ------------------------------------------------------------ */
+function sf_teams() {
+	return apply_filters( 'sf_teams', array(
+		'santafe'     => array( 'label' => 'Independiente Santa Fe', 'id' => 137621, 'league' => 4497, 'theme' => 'red',   'match' => array( 'santa fe' ) ),
+		'millonarios' => array( 'label' => 'Millonarios',            'id' => 137617, 'league' => 4497, 'theme' => 'blue',  'match' => array( 'millonarios' ) ),
+		'nacional'    => array( 'label' => 'Atlético Nacional',      'id' => 137607, 'league' => 4497, 'theme' => 'green', 'match' => array( 'atletico nacional', 'atlético nacional' ) ),
+	) );
+}
+/** Fija el equipo activo para el render actual (por el atributo equipo="…"). */
+function sf_set_team( $slug ) {
+	$teams = sf_teams();
+	$slug  = strtolower( trim( (string) $slug ) );
+	// Alias tolerantes: "santa-fe", "santa fe", "atletico nacional", etc.
+	$aliases = array( 'santa-fe' => 'santafe', 'santa fe' => 'santafe', 'independiente santa fe' => 'santafe',
+		'millos' => 'millonarios', 'atletico nacional' => 'nacional', 'atlético nacional' => 'nacional', 'atl nacional' => 'nacional' );
+	if ( isset( $aliases[ $slug ] ) ) { $slug = $aliases[ $slug ]; }
+	$GLOBALS['sf_current'] = isset( $teams[ $slug ] ) ? $slug : 'santafe';
+}
+/** Datos del equipo activo. */
+function sf_team() {
+	$teams = sf_teams();
+	$slug  = $GLOBALS['sf_current'] ?? 'santafe';
+	return $teams[ $slug ] ?? reset( $teams );
+}
+/** ¿El equipo activo es Santa Fe? (para respetar los ajustes clásicos del admin). */
+function sf_is_default_team() { return ( $GLOBALS['sf_current'] ?? 'santafe' ) === 'santafe'; }
+/** Clase CSS del contenedor con el tema de color del equipo activo. */
+function sf_theme_class() { return 'sfh sfh--' . sanitize_html_class( sf_team()['theme'] ); }
+
+function sf_team_id()   { $t = sf_team(); return sf_is_default_team() ? (int) get_option( 'sf_team', $t['id'] ) : (int) $t['id']; }
+function sf_league_id() { $t = sf_team(); return sf_is_default_team() ? (int) get_option( 'sf_league', $t['league'] ) : (int) $t['league']; }
 /** Ligas a escanear para próximo/resultados (incluye internacionales si las agregas). */
 function sf_leagues() {
 	$ids = array( sf_league_id() );
@@ -149,9 +184,8 @@ function sf_compute_table() {
  * ============================================================ */
 function sf_is_sf_ev( $ev ) {
 	$tid = sf_team_id();
-	if ( (int) ( $ev['idHomeTeam'] ?? 0 ) === $tid || (int) ( $ev['idAwayTeam'] ?? 0 ) === $tid ) { return true; }
-	$h = strtolower( $ev['strHomeTeam'] ?? '' ); $a = strtolower( $ev['strAwayTeam'] ?? '' );
-	return strpos( $h, 'santa fe' ) !== false || strpos( $a, 'santa fe' ) !== false;
+	if ( $tid > 0 && ( (int) ( $ev['idHomeTeam'] ?? 0 ) === $tid || (int) ( $ev['idAwayTeam'] ?? 0 ) === $tid ) ) { return true; }
+	return sf_is_sf_name( $ev['strHomeTeam'] ?? '' ) || sf_is_sf_name( $ev['strAwayTeam'] ?? '' );
 }
 function sf_ev_ts( $ev ) {
 	if ( ! empty( $ev['strTimestamp'] ) ) { return strtotime( $ev['strTimestamp'] . ' UTC' ); }
@@ -178,7 +212,12 @@ function sf_name( $raw ) {
 	foreach ( $map as $k => $v ) { if ( strpos( $l, $k ) !== false ) { return $v; } }
 	return $raw;
 }
-function sf_is_sf_name( $name ) { return strpos( strtolower( (string) $name ), 'santa fe' ) !== false; }
+/** ¿El nombre corresponde al equipo activo? (según sus fragmentos 'match'). */
+function sf_is_sf_name( $name ) {
+	$l = strtolower( (string) $name );
+	foreach ( sf_team()['match'] as $tok ) { if ( $tok !== '' && strpos( $l, $tok ) !== false ) { return true; } }
+	return false;
+}
 
 function sf_badge_img( $url, $size = 28 ) {
 	return $url
@@ -189,7 +228,8 @@ function sf_badge_img( $url, $size = 28 ) {
 function sf_result( $ev ) {
 	if ( ! sf_ev_finished( $ev ) ) { return null; }
 	$hs = (int) $ev['intHomeScore']; $as = (int) $ev['intAwayScore'];
-	$home_is_sf = ( (int) ( $ev['idHomeTeam'] ?? 0 ) === sf_team_id() ) || sf_is_sf_name( $ev['strHomeTeam'] ?? '' );
+	$tid = sf_team_id();
+	$home_is_sf = ( $tid > 0 && (int) ( $ev['idHomeTeam'] ?? 0 ) === $tid ) || sf_is_sf_name( $ev['strHomeTeam'] ?? '' );
 	$mine = $home_is_sf ? $hs : $as; $opp = $home_is_sf ? $as : $hs;
 	if ( $mine > $opp ) { return array( 'Victoria', 'win', 'G' ); }
 	if ( $mine < $opp ) { return array( 'Derrota', 'loss', 'P' ); }
@@ -228,6 +268,9 @@ function sf_styles() {
 .sfh{--red:#D4111E;--red-bg:#FDEAEB;--ink:#13171F;--paper:#fff;--mist:#F1F2F4;--line:#E6E8EC;
 --text:#14181F;--dim:#6B7280;--win:#16A34A;--draw:#E0A106;--loss:#DC2626;--gold:#FFD100;
 color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-width:760px;margin:0 auto;line-height:1.45}
+/* Temas de color por equipo (redefinen el acento --red/--red-bg) */
+.sfh--blue{--red:#0B2C8A;--red-bg:#E9EDFB}   /* Millonarios */
+.sfh--green{--red:#0B7A3B;--red-bg:#E7F4EC}  /* Atlético Nacional */
 .sfh *{box-sizing:border-box}
 .sfh .sfh-i{vertical-align:-2px;flex:none}
 .sfh-logo{object-fit:contain;flex:none}
@@ -313,32 +356,36 @@ function sf_demo_flag() {
 	return '';
 }
 function sf_dummy_next() {
+	$me    = sf_team()['label'];
+	$rival = sf_is_default_team() ? 'Millonarios' : 'Independiente Santa Fe';
 	return array(
-		'idHomeTeam' => sf_team_id(), 'strHomeTeam' => 'Independiente Santa Fe', 'strHomeTeamBadge' => '',
-		'idAwayTeam' => 0, 'strAwayTeam' => 'Millonarios', 'strAwayTeamBadge' => '',
+		'idHomeTeam' => sf_team_id(), 'strHomeTeam' => $me, 'strHomeTeamBadge' => '',
+		'idAwayTeam' => 0, 'strAwayTeam' => $rival, 'strAwayTeamBadge' => '',
 		'strTimestamp' => gmdate( 'Y-m-d\TH:i:s', time() + 9 * DAY_IN_SECONDS + 6 * HOUR_IN_SECONDS + 12 * MINUTE_IN_SECONDS ),
 		'intRound' => '5', 'strLeague' => 'Liga BetPlay', 'strSeason' => (string) wp_date( 'Y' ),
 		'intHomeScore' => null, 'intAwayScore' => null,
 	);
 }
 function sf_dummy_table() {
+	// Nombres completos para que el resaltado por nombre funcione con cualquier equipo activo.
 	$teams = array(
-		array( 'A. Nacional', 38 ), array( 'Independiente Santa Fe', 35 ), array( 'Junior', 33 ),
-		array( 'Tolima', 31 ), array( 'Millonarios', 29 ), array( 'Once Caldas', 27 ),
+		array( 'Atlético Nacional', 38 ), array( 'Millonarios', 35 ), array( 'Junior', 33 ),
+		array( 'Tolima', 31 ), array( 'Independiente Santa Fe', 29 ), array( 'Once Caldas', 27 ),
 		array( 'Medellín', 26 ), array( 'Bucaramanga', 25 ), array( 'América', 23 ), array( 'D. Cali', 22 ),
 	);
 	$rows = array(); $rank = 0;
 	foreach ( $teams as $t ) {
 		$rank++;
 		$rows[] = array(
-			'intRank' => $rank, 'idTeam' => ( $t[0] === 'Independiente Santa Fe' ? sf_team_id() : 0 ),
+			'intRank' => $rank, 'idTeam' => ( sf_is_sf_name( $t[0] ) ? sf_team_id() : 0 ),
 			'strTeam' => $t[0], 'strBadge' => '', 'intPlayed' => 18, 'intPoints' => $t[1],
 		);
 	}
 	return array( 'rows' => $rows, 'season' => '', 'final' => false );
 }
 function sf_dummy_results() {
-	$T = sf_team_id();
+	$T  = sf_team_id();
+	$me = sf_team()['label'];
 	$mk = function( $h, $h_sf, $a, $a_sf, $hs, $as, $days ) use ( $T ) {
 		return array(
 			'idEvent' => 'demo' . $days,
@@ -349,11 +396,11 @@ function sf_dummy_results() {
 		);
 	};
 	return array(
-		$mk( 'Independiente Santa Fe', true, 'A. Nacional', false, 2, 0, 2 ),
-		$mk( 'D. Tolima', false, 'Independiente Santa Fe', true, 1, 1, 9 ),
-		$mk( 'Independiente Santa Fe', true, 'Once Caldas', false, 3, 1, 16 ),
-		$mk( 'Junior', false, 'Independiente Santa Fe', true, 2, 1, 23 ),
-		$mk( 'Independiente Santa Fe', true, 'La Equidad', false, 1, 0, 30 ),
+		$mk( $me, true, 'Atlético Nacional', false, 2, 0, 2 ),
+		$mk( 'D. Tolima', false, $me, true, 1, 1, 9 ),
+		$mk( $me, true, 'Once Caldas', false, 3, 1, 16 ),
+		$mk( 'Junior', false, $me, true, 2, 1, 23 ),
+		$mk( $me, true, 'La Equidad', false, 1, 0, 30 ),
 	);
 }
 
@@ -363,7 +410,8 @@ function sf_dummy_results() {
 
 /** [santafe_proximo previa="URL" ver="URL"] */
 function sf_sc_proximo( $atts ) {
-	$a = shortcode_atts( array( 'previa' => '', 'ver' => '' ), $atts, 'santafe_proximo' );
+	$a = shortcode_atts( array( 'previa' => '', 'ver' => '', 'equipo' => 'santafe' ), $atts, 'santafe_proximo' );
+	sf_set_team( $a['equipo'] );
 
 	$now = time(); $next = null;
 	if ( sf_demo() ) {
@@ -380,11 +428,12 @@ function sf_sc_proximo( $atts ) {
 		}
 	}
 	if ( ! $next ) {
-		return sf_styles() . '<div class="sfh"><div class="sfh-state">' . esc_html__( 'No hay próximo partido programado por ahora.', 'hub-santa-fe' ) . '</div></div>';
+		return sf_styles() . '<div class="' . esc_attr( sf_theme_class() ) . '"><div class="sfh-state">' . esc_html__( 'No hay próximo partido programado por ahora.', 'hub-santa-fe' ) . '</div></div>';
 	}
 
 	$ts = sf_ev_ts( $next );
-	$home_is_sf = ( (int) ( $next['idHomeTeam'] ?? 0 ) === sf_team_id() ) || sf_is_sf_name( $next['strHomeTeam'] ?? '' );
+	$tid = sf_team_id();
+	$home_is_sf = ( $tid > 0 && (int) ( $next['idHomeTeam'] ?? 0 ) === $tid ) || sf_is_sf_name( $next['strHomeTeam'] ?? '' );
 	$hname = sf_name( $next['strHomeTeam'] ?? '' ); $aname = sf_name( $next['strAwayTeam'] ?? '' );
 	$hbadge = $next['strHomeTeamBadge'] ?? ''; $abadge = $next['strAwayTeamBadge'] ?? '';
 
@@ -407,7 +456,7 @@ function sf_sc_proximo( $atts ) {
 
 	$uid = 'sfc' . wp_rand( 1000, 9999 );
 	ob_start(); ?>
-	<div class="sfh"><div class="sfh-next">
+	<div class="<?php echo esc_attr( sf_theme_class() ); ?>"><div class="sfh-next">
 		<div class="sfh-next-head">
 			<span class="comp"><?php echo esc_html( sf_round_txt( $next ) ); ?></span>
 			<span class="cd" id="<?php echo esc_attr( $uid ); ?>" data-ts="<?php echo esc_attr( $ts ); ?>"><?php esc_html_e( 'Faltan', 'hub-santa-fe' ); ?> <span data-out>—</span></span>
@@ -428,21 +477,22 @@ add_shortcode( 'santafe_proximo', 'sf_sc_proximo' );
 
 /** [santafe_tabla limite="0" corte="8"] */
 function sf_sc_tabla( $atts ) {
-	$a = shortcode_atts( array( 'limite' => 0, 'corte' => 8 ), $atts, 'santafe_tabla' );
+	$a = shortcode_atts( array( 'limite' => 0, 'corte' => 8, 'equipo' => 'santafe' ), $atts, 'santafe_tabla' );
+	sf_set_team( $a['equipo'] );
 	$t = sf_demo() ? sf_dummy_table() : sf_get_table();
 	$rows = $t['rows'];
 	if ( empty( $rows ) ) {
-		return sf_styles() . '<div class="sfh"><div class="sfh-state">' . esc_html__( 'No hay partidos suficientes para construir la tabla todavía.', 'hub-santa-fe' ) . '</div></div>';
+		return sf_styles() . '<div class="' . esc_attr( sf_theme_class() ) . '"><div class="sfh-state">' . esc_html__( 'No hay partidos suficientes para construir la tabla todavía.', 'hub-santa-fe' ) . '</div></div>';
 	}
 	$corte = (int) $a['corte']; $limite = (int) $a['limite']; $tid = sf_team_id();
 
-	$out = sf_styles() . '<div class="sfh"><table class="sfh-table"><thead><tr><th class="l">#</th><th class="l">' . esc_html__( 'Equipo', 'hub-santa-fe' ) . '</th><th>PJ</th><th class="sfh-pts">PTS</th></tr></thead><tbody>';
+	$out = sf_styles() . '<div class="' . esc_attr( sf_theme_class() ) . '"><table class="sfh-table"><thead><tr><th class="l">#</th><th class="l">' . esc_html__( 'Equipo', 'hub-santa-fe' ) . '</th><th>PJ</th><th class="sfh-pts">PTS</th></tr></thead><tbody>';
 	$n = 0;
 	foreach ( $rows as $r ) {
 		$n++;
 		if ( $limite > 0 && $n > $limite ) { break; }
 		$rank = (int) ( $r['intRank'] ?? $n );
-		$sf = ( (int) ( $r['idTeam'] ?? 0 ) === $tid ) || sf_is_sf_name( $r['strTeam'] ?? '' );
+		$sf = ( $tid > 0 && (int) ( $r['idTeam'] ?? 0 ) === $tid ) || sf_is_sf_name( $r['strTeam'] ?? '' );
 		$out .= '<tr class="' . ( $sf ? 'is-sf ' : '' ) . ( $rank <= $corte ? 'qual' : '' ) . '">'
 			. '<td><span class="sfh-rank">' . esc_html( $rank ) . '</span></td>'
 			. '<td class="l"><span class="sfh-tm">' . sf_badge_img( $r['strBadge'] ?? '', 22 ) . '<span class="t">' . esc_html( sf_name( $r['strTeam'] ?? '' ) ) . '</span></span></td>'
@@ -462,7 +512,8 @@ add_shortcode( 'santafe_tabla', 'sf_sc_tabla' );
 
 /** [santafe_resultados limite="5"] */
 function sf_sc_resultados( $atts ) {
-	$a = shortcode_atts( array( 'limite' => 5 ), $atts, 'santafe_resultados' );
+	$a = shortcode_atts( array( 'limite' => 5, 'equipo' => 'santafe' ), $atts, 'santafe_resultados' );
+	sf_set_team( $a['equipo'] );
 
 	if ( sf_demo() ) {
 		$last = array_slice( sf_dummy_results(), 0, max( 1, (int) $a['limite'] ) );
@@ -478,7 +529,7 @@ function sf_sc_resultados( $atts ) {
 		$last = array_slice( $evs, 0, max( 1, (int) $a['limite'] ) );
 	}
 	if ( empty( $last ) ) {
-		return sf_styles() . '<div class="sfh"><div class="sfh-state">' . esc_html__( 'Aún no hay partidos recientes.', 'hub-santa-fe' ) . '</div></div>';
+		return sf_styles() . '<div class="' . esc_attr( sf_theme_class() ) . '"><div class="sfh-state">' . esc_html__( 'Aún no hay partidos recientes.', 'hub-santa-fe' ) . '</div></div>';
 	}
 
 	$rows = ''; $chips = '';
@@ -495,7 +546,7 @@ function sf_sc_resultados( $atts ) {
 		if ( $res ) { $chips .= '<span class="sfh-chip ' . esc_attr( $res[1] ) . '">' . esc_html( $res[2] ) . '</span>'; }
 	}
 
-	return sf_styles() . sf_demo_flag() . '<div class="sfh"><div class="sfh-results">' . $rows . '</div>'
+	return sf_styles() . sf_demo_flag() . '<div class="' . esc_attr( sf_theme_class() ) . '"><div class="sfh-results">' . $rows . '</div>'
 		. ( $chips ? '<div class="sfh-form">' . esc_html__( 'Forma reciente', 'hub-santa-fe' ) . ' <span class="chips">' . $chips . '</span></div>' : '' )
 		. '</div>';
 }
@@ -584,11 +635,12 @@ function sf_settings_page() {
 		<hr>
 		<h2><?php esc_html_e( 'Shortcodes', 'hub-santa-fe' ); ?></h2>
 		<table class="widefat striped" style="max-width:760px"><tbody>
-			<tr><td><code>[santafe_proximo]</code></td><td><?php esc_html_e( 'Próximo partido + contador. Attrs: previa="URL", ver="URL".', 'hub-santa-fe' ); ?></td></tr>
-			<tr><td><code>[santafe_tabla]</code></td><td><?php esc_html_e( 'Tabla Liga BetPlay. Attrs: limite, corte (def. 8).', 'hub-santa-fe' ); ?></td></tr>
-			<tr><td><code>[santafe_resultados limite="5"]</code></td><td><?php esc_html_e( 'Últimos partidos + forma.', 'hub-santa-fe' ); ?></td></tr>
+			<tr><td><code>[santafe_proximo]</code></td><td><?php esc_html_e( 'Próximo partido + contador. Attrs: equipo, previa="URL", ver="URL".', 'hub-santa-fe' ); ?></td></tr>
+			<tr><td><code>[santafe_tabla]</code></td><td><?php esc_html_e( 'Tabla Liga BetPlay. Attrs: equipo, limite, corte (def. 8).', 'hub-santa-fe' ); ?></td></tr>
+			<tr><td><code>[santafe_resultados limite="5"]</code></td><td><?php esc_html_e( 'Últimos partidos + forma. Attrs: equipo, limite.', 'hub-santa-fe' ); ?></td></tr>
 		</tbody></table>
-		<p class="description"><?php esc_html_e( 'Nota: TheSportsDB no tiene fichajes; esa sección es editorial. Los títulos de sección los pones con tu constructor.', 'hub-santa-fe' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul) o "nacional" (verde). Ejemplo: [santafe_tabla equipo="millonarios"].', 'hub-santa-fe' ); ?></p>
+			<p class="description"><?php esc_html_e( 'Nota: TheSportsDB no tiene fichajes; esa sección es editorial. Los títulos de sección los pones con tu constructor.', 'hub-santa-fe' ); ?></p>
 	</div>
 	<?php
 }
