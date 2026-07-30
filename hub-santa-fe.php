@@ -25,7 +25,7 @@ function sf_base()      { return 'https://www.thesportsdb.com/api/v1/json/' . ra
  * 'match' = fragmentos de nombre (minúsculas, sin tildes tolerado)
  * para detectar al equipo en los partidos/tabla de la API.
  * 'theme' = clase de color: red (Santa Fe) | blue (Millonarios) | green (Nacional)
- *           | green-dark (Deportivo Cali).
+ *           | green-dark (Deportivo Cali) | red-dim (Independiente Medellín).
  * ------------------------------------------------------------ */
 function sf_teams() {
 	return apply_filters( 'sf_teams', array(
@@ -33,6 +33,7 @@ function sf_teams() {
 		'millonarios' => array( 'label' => 'Millonarios',            'id' => 137617, 'league' => 4497, 'theme' => 'blue',       'match' => array( 'millonarios' ) ),
 		'nacional'    => array( 'label' => 'Atlético Nacional',      'id' => 137607, 'league' => 4497, 'theme' => 'green',      'match' => array( 'atletico nacional', 'atlético nacional' ) ),
 		'cali'        => array( 'label' => 'Deportivo Cali',         'id' => 137610, 'league' => 4497, 'theme' => 'green-dark', 'match' => array( 'deportivo cali' ) ),
+		'medellin'    => array( 'label' => 'Independiente Medellín', 'id' => 137613, 'league' => 4497, 'theme' => 'red-dim',    'match' => array( 'medellin', 'medellín' ) ),
 	) );
 }
 /** Fija el equipo activo para el render actual (por el atributo equipo="…"). */
@@ -42,7 +43,9 @@ function sf_set_team( $slug ) {
 	// Alias tolerantes: "santa-fe", "santa fe", "atletico nacional", etc.
 	$aliases = array( 'santa-fe' => 'santafe', 'santa fe' => 'santafe', 'independiente santa fe' => 'santafe',
 		'millos' => 'millonarios', 'atletico nacional' => 'nacional', 'atlético nacional' => 'nacional', 'atl nacional' => 'nacional',
-		'deportivo cali' => 'cali', 'deportivo-cali' => 'cali', 'depor' => 'cali', 'dcali' => 'cali' );
+		'deportivo cali' => 'cali', 'deportivo-cali' => 'cali', 'depor' => 'cali', 'dcali' => 'cali',
+		'medellín' => 'medellin', 'independiente medellin' => 'medellin', 'independiente medellín' => 'medellin',
+		'dim' => 'medellin', 'poderoso' => 'medellin' );
 	if ( isset( $aliases[ $slug ] ) ) { $slug = $aliases[ $slug ]; }
 	$GLOBALS['sf_current'] = isset( $teams[ $slug ] ) ? $slug : 'santafe';
 }
@@ -275,6 +278,7 @@ color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-wid
 .sfh--blue{--red:#0B2C8A;--red-bg:#E9EDFB}   /* Millonarios */
 .sfh--green{--red:#0B7A3B;--red-bg:#E7F4EC}  /* Atlético Nacional */
 .sfh--green-dark{--red:#04502A;--red-bg:#E4F0E9}  /* Deportivo Cali (verde más oscuro) */
+.sfh--red-dim{--red:#E1141C;--red-bg:#FDEBEC}  /* Independiente Medellín (rojo DIM) */
 .sfh *{box-sizing:border-box}
 .sfh .sfh-i{vertical-align:-2px;flex:none}
 .sfh-logo{object-fit:contain;flex:none}
@@ -375,7 +379,7 @@ function sf_dummy_table() {
 	$teams = array(
 		array( 'Atlético Nacional', 38 ), array( 'Millonarios', 35 ), array( 'Junior', 33 ),
 		array( 'Tolima', 31 ), array( 'Independiente Santa Fe', 29 ), array( 'Once Caldas', 27 ),
-		array( 'Medellín', 26 ), array( 'Bucaramanga', 25 ), array( 'América', 23 ), array( 'Deportivo Cali', 22 ),
+		array( 'Independiente Medellín', 26 ), array( 'Bucaramanga', 25 ), array( 'América', 23 ), array( 'Deportivo Cali', 22 ),
 	);
 	$rows = array(); $rank = 0;
 	foreach ( $teams as $t ) {
@@ -643,7 +647,7 @@ function sf_settings_page() {
 			<tr><td><code>[santafe_tabla]</code></td><td><?php esc_html_e( 'Tabla Liga BetPlay. Attrs: equipo, limite, corte (def. 8).', 'hub-santa-fe' ); ?></td></tr>
 			<tr><td><code>[santafe_resultados limite="5"]</code></td><td><?php esc_html_e( 'Últimos partidos + forma. Attrs: equipo, limite.', 'hub-santa-fe' ); ?></td></tr>
 		</tbody></table>
-		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul), "nacional" (verde) o "cali" (verde oscuro). Ejemplo: [santafe_tabla equipo="cali"].', 'hub-santa-fe' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul), "nacional" (verde), "cali" (verde oscuro) o "medellin" (rojo DIM). Ejemplo: [santafe_tabla equipo="medellin"].', 'hub-santa-fe' ); ?></p>
 			<p class="description"><?php esc_html_e( 'Nota: TheSportsDB no tiene fichajes; esa sección es editorial. Los títulos de sección los pones con tu constructor.', 'hub-santa-fe' ); ?></p>
 	</div>
 	<?php
