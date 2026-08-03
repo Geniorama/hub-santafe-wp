@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Hub Santa Fe — Widgets (El Deportivo)
  * Description:        Próximo partido, tabla Liga BetPlay y resultados recientes de Independiente Santa Fe. Datos de TheSportsDB (gratis, temporada actual, con caché).
- * Version:           2.0.0
+ * Version:           2.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            El Deportivo
@@ -12,7 +12,7 @@
 
 if ( ! defined( 'ABSPATH' ) ) { exit; }
 
-define( 'SF_VERSION', '2.0.0' );
+define( 'SF_VERSION', '2.1.0' );
 
 /* ============================================================
  * 1) CONFIG
@@ -72,9 +72,32 @@ function sf_leagues() {
 	return $ids;
 }
 
+/* ------------------------------------------------------------
+ * Migración 1.x (API-Football) → 2.x (TheSportsDB).
+ * La 1.x guardaba IDs de API-Football (liga 239, equipo 1137) que en
+ * TheSportsDB no existen: la API responde vacío y los widgets muestran
+ * «No hay partidos suficientes…». Se corrigen una sola vez. En TheSportsDB
+ * las ligas van de 4 cifras (4497) y los equipos de 6 (137621).
+ * ------------------------------------------------------------ */
+function sf_maybe_upgrade() {
+	if ( get_option( 'sf_db_version' ) === SF_VERSION ) { return; }
+	if ( (int) get_option( 'sf_league', 0 ) < 4000 )  { update_option( 'sf_league', 4497 ); }
+	if ( (int) get_option( 'sf_team', 0 ) < 100000 )  { update_option( 'sf_team', 137621 ); }
+	delete_option( 'sf_cache_days' ); // Sobrante de la 1.x.
+	sf_flush_cache();
+	update_option( 'sf_db_version', SF_VERSION );
+}
+add_action( 'init', 'sf_maybe_upgrade', 1 );
+
 /* ============================================================
  * 2) CLIENTE TheSportsDB (servidor + caché)
  * ============================================================ */
+/** Borra todas las respuestas cacheadas de la API. */
+function sf_flush_cache() {
+	global $wpdb;
+	$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_sf\_%' OR option_name LIKE '_transient_timeout_sf\_%'" );
+	wp_cache_flush();
+}
 function sf_api_get( $path, $ttl_seconds, $use_cache = true ) {
 	$ck = 'sf_' . md5( $path );
 	if ( $use_cache ) { $cached = get_transient( $ck ); if ( $cached !== false ) { return $cached; } }
@@ -102,16 +125,109 @@ function sf_table_meaningful( $d ) {
 	foreach ( $rows as $r ) { if ( (int) ( $r['intPlayed'] ?? 0 ) > 0 ) { return true; } }
 	return false;
 }
-/** Tabla: oficial si está disponible; si no, calculada desde los resultados. */
+/** Tabla: torneo en curso (fecha a fecha); si no, la oficial; si no, calculada. */
 function sf_get_table() {
 	$L = sf_league_id();
-	// 1) Tabla oficial vigente (si la liga está cubierta).
+	// 1) Torneo en curso, calculado fecha a fecha. Va primero porque la tabla
+	//    oficial sigue devolviendo el torneo anterior durante semanas después
+	//    de que arranca el nuevo semestre (Apertura ↔ Finalización).
+	$live = sf_table_from_rounds();
+	if ( ! empty( $live['rows'] ) ) { return $live; }
+	// 2) Tabla oficial vigente (si la liga está cubierta).
 	$cur = sf_api_get( '/lookuptable.php?l=' . $L, sf_ttl() );
 	if ( sf_table_meaningful( $cur ) ) {
-		return array( 'rows' => $cur['table'], 'season' => '', 'final' => false );
+		return array( 'rows' => $cur['table'], 'season' => '', 'final' => false, 'round' => 0 );
 	}
-	// 2) Respaldo gratis: calcular la tabla desde los partidos jugados.
+	// 3) Respaldo gratis: calcular la tabla desde los partidos jugados.
 	return sf_compute_table();
+}
+
+/** Semestre ("2026-1" = Apertura, "2026-2" = Finalización) de una marca de tiempo. */
+function sf_sem_of( $ts ) { return wp_date( 'Y', $ts ) . '-' . ( (int) wp_date( 'n', $ts ) <= 6 ? '1' : '2' ); }
+function sf_sem_now() { return sf_sem_of( time() ); }
+
+/**
+ * Fecha (jornada) y temporada del torneo que se está jugando ahora mismo.
+ * Se lee de los partidos próximos/recientes de la liga, que sí están al día.
+ * Devuelve round = 0 si no hay actividad en el semestre actual (entre torneos).
+ */
+function sf_league_pulse( $league ) {
+	$sem = sf_sem_now();
+	$round = 0; $season = '';
+	foreach ( array( 'past', 'next' ) as $when ) {
+		foreach ( sf_league_events( $league, $when ) as $ev ) {
+			if ( (int) ( $ev['idLeague'] ?? 0 ) !== (int) $league ) { continue; }
+			$ts = sf_ev_ts( $ev );
+			if ( ! $ts || sf_sem_of( $ts ) !== $sem ) { continue; }
+			$round = max( $round, (int) ( $ev['intRound'] ?? 0 ) );
+			if ( $season === '' ) { $season = (string) ( $ev['strSeason'] ?? '' ); }
+		}
+	}
+	return array( 'round' => $round, 'season' => $season );
+}
+
+/**
+ * Tabla del torneo en curso, sumando fecha por fecha (eventsround.php).
+ * A diferencia de eventsseason.php, este endpoint no viene recortado con la
+ * key gratuita, así que devuelve los 20 equipos y no solo unos pocos.
+ */
+function sf_table_from_rounds() {
+	$vacia = array( 'rows' => array(), 'season' => '', 'final' => false, 'round' => 0 );
+	$L     = sf_league_id();
+	$pulse = sf_league_pulse( $L );
+	if ( $pulse['round'] < 1 ) { return $vacia; } // Sin torneo en curso: que decida el respaldo.
+
+	$sem    = sf_sem_now();
+	$season = $pulse['season'] !== '' ? $pulse['season'] : (string) wp_date( 'Y' );
+	$max    = min( $pulse['round'], 40 ); // Tope de seguridad para el número de peticiones.
+
+	$T = array(); $jugados = 0; $ultima = 0;
+	for ( $r = 1; $r <= $max; $r++ ) {
+		$d = sf_api_get( '/eventsround.php?id=' . $L . '&r=' . $r . '&s=' . rawurlencode( $season ), sf_ttl() );
+		if ( is_wp_error( $d ) || empty( $d['events'] ) ) { continue; }
+		foreach ( $d['events'] as $ev ) {
+			if ( (int) ( $ev['idLeague'] ?? 0 ) !== $L || ! sf_ev_finished( $ev ) ) { continue; }
+			$ts = sf_ev_ts( $ev );
+			// La misma fecha nº N existe en Apertura y en Finalización: filtra por semestre.
+			if ( ! $ts || sf_sem_of( $ts ) !== $sem ) { continue; }
+			$hs = (int) $ev['intHomeScore']; $as = (int) $ev['intAwayScore'];
+			sf_acc( $T, (int) ( $ev['idHomeTeam'] ?? 0 ), $ev['strHomeTeam'] ?? '', $ev['strHomeTeamBadge'] ?? '', $hs, $as );
+			sf_acc( $T, (int) ( $ev['idAwayTeam'] ?? 0 ), $ev['strAwayTeam'] ?? '', $ev['strAwayTeamBadge'] ?? '', $as, $hs );
+			$jugados++; $ultima = max( $ultima, $r );
+		}
+	}
+	if ( ! $jugados ) { return $vacia; }
+	return array( 'rows' => sf_rank_rows( $T ), 'season' => $sem, 'final' => false, 'round' => $ultima );
+}
+
+/**
+ * Partidos del equipo activo alrededor de la fecha en curso, leídos fecha a fecha.
+ * Complementa a eventsnextleague/eventspastleague, que con la key gratuita
+ * devuelven un único partido de toda la liga (casi nunca el que nos interesa).
+ * $back / $ahead = cuántas fechas mirar hacia atrás y hacia adelante.
+ */
+function sf_team_round_events( $back = 0, $ahead = 0 ) {
+	$L     = sf_league_id();
+	$pulse = sf_league_pulse( $L );
+	if ( $pulse['round'] < 1 ) { return array(); }
+
+	$season = $pulse['season'] !== '' ? $pulse['season'] : (string) wp_date( 'Y' );
+	$sem    = sf_sem_now();
+	$from   = max( 1,  $pulse['round'] - max( 0, (int) $back ) );
+	$to     = min( 40, $pulse['round'] + max( 0, (int) $ahead ) );
+
+	$out = array();
+	for ( $r = $from; $r <= $to; $r++ ) {
+		$d = sf_api_get( '/eventsround.php?id=' . $L . '&r=' . $r . '&s=' . rawurlencode( $season ), sf_ttl() );
+		if ( is_wp_error( $d ) || empty( $d['events'] ) ) { continue; }
+		foreach ( $d['events'] as $ev ) {
+			if ( (int) ( $ev['idLeague'] ?? 0 ) !== $L || ! sf_is_sf_ev( $ev ) ) { continue; }
+			$ts = sf_ev_ts( $ev );
+			if ( ! $ts || sf_sem_of( $ts ) !== $sem ) { continue; }
+			$out[ $ev['idEvent'] ?? wp_rand() ] = $ev;
+		}
+	}
+	return $out;
 }
 
 /** Acumula un partido en la tabla calculada. */
@@ -151,7 +267,7 @@ function sf_compute_table() {
 		$sem = wp_date( 'Y', $ts ) . '-' . ( (int) wp_date( 'n', $ts ) <= 6 ? '1' : '2' );
 		$fin[] = array( 'ts' => $ts, 'sem' => $sem, 'ev' => $ev );
 	}
-	if ( empty( $fin ) ) { return array( 'rows' => array(), 'season' => '', 'final' => false ); }
+	if ( empty( $fin ) ) { return array( 'rows' => array(), 'season' => '', 'final' => false, 'round' => 0 ); }
 
 	// Semestre más reciente con partidos.
 	$sems = array();
@@ -168,6 +284,11 @@ function sf_compute_table() {
 		sf_acc( $T, (int) ( $ev['idHomeTeam'] ?? 0 ), $ev['strHomeTeam'] ?? '', $ev['strHomeTeamBadge'] ?? '', $hs, $as );
 		sf_acc( $T, (int) ( $ev['idAwayTeam'] ?? 0 ), $ev['strAwayTeam'] ?? '', $ev['strAwayTeamBadge'] ?? '', $as, $hs );
 	}
+	return array( 'rows' => sf_rank_rows( $T ), 'season' => $use, 'final' => ( $use !== sf_sem_now() ), 'round' => 0 );
+}
+
+/** Ordena los equipos acumulados (pts, dif. de gol, goles a favor) y numera las posiciones. */
+function sf_rank_rows( $T ) {
 	$rows = array_values( $T );
 	usort( $rows, function( $x, $y ) {
 		if ( $y['pts'] !== $x['pts'] ) { return $y['pts'] - $x['pts']; }
@@ -181,8 +302,7 @@ function sf_compute_table() {
 		$rank++;
 		$out[] = array( 'intRank' => $rank, 'idTeam' => $r['id'], 'strTeam' => $r['name'], 'strBadge' => $r['badge'], 'intPlayed' => $r['pj'], 'intPoints' => $r['pts'] );
 	}
-	$cur_sem = wp_date( 'Y' ) . '-' . ( (int) wp_date( 'n' ) <= 6 ? '1' : '2' );
-	return array( 'rows' => $out, 'season' => $use, 'final' => ( $use !== $cur_sem ) );
+	return $out;
 }
 
 /* ============================================================
@@ -425,13 +545,17 @@ function sf_sc_proximo( $atts ) {
 	if ( sf_demo() ) {
 		$next = sf_dummy_next();
 	} else {
+		$cands = array();
 		foreach ( sf_leagues() as $lid ) {
-			foreach ( sf_league_events( $lid, 'next' ) as $ev ) {
-				if ( ! sf_is_sf_ev( $ev ) || sf_ev_finished( $ev ) ) { continue; }
-				$ts = sf_ev_ts( $ev );
-				if ( $ts && $ts >= $now - 2 * HOUR_IN_SECONDS ) {
-					if ( $next === null || $ts < sf_ev_ts( $next ) ) { $next = $ev; }
-				}
+			foreach ( sf_league_events( $lid, 'next' ) as $ev ) { $cands[] = $ev; }
+		}
+		// Refuerzo por fechas: la liga recorta eventsnextleague a un solo partido.
+		foreach ( sf_team_round_events( 0, 4 ) as $ev ) { $cands[] = $ev; }
+		foreach ( $cands as $ev ) {
+			if ( ! sf_is_sf_ev( $ev ) || sf_ev_finished( $ev ) ) { continue; }
+			$ts = sf_ev_ts( $ev );
+			if ( $ts && $ts >= $now - 2 * HOUR_IN_SECONDS ) {
+				if ( $next === null || $ts < sf_ev_ts( $next ) ) { $next = $ev; }
 			}
 		}
 	}
@@ -511,8 +635,15 @@ function sf_sc_tabla( $atts ) {
 		}
 	}
 	$out .= '</tbody></table>';
-	if ( ! empty( $t['final'] ) && ! empty( $t['season'] ) ) {
-		$out .= '<p class="sfh-cap">' . sprintf( esc_html__( 'Tabla final · %s', 'hub-santa-fe' ), esc_html( sf_sem_label( $t['season'] ) ) ) . '</p>';
+	if ( ! empty( $t['season'] ) ) {
+		if ( ! empty( $t['final'] ) ) {
+			$cap = sprintf( esc_html__( 'Tabla final · %s', 'hub-santa-fe' ), esc_html( sf_sem_label( $t['season'] ) ) );
+		} elseif ( ! empty( $t['round'] ) ) {
+			$cap = sprintf( esc_html__( '%1$s · Fecha %2$d', 'hub-santa-fe' ), esc_html( sf_sem_label( $t['season'] ) ), (int) $t['round'] );
+		} else {
+			$cap = esc_html( sf_sem_label( $t['season'] ) );
+		}
+		$out .= '<p class="sfh-cap">' . $cap . '</p>';
 	}
 	return sf_demo_flag() . $out . '</div>';
 }
@@ -531,6 +662,10 @@ function sf_sc_resultados( $atts ) {
 			foreach ( sf_league_events( $lid, 'past' ) as $ev ) {
 				if ( sf_is_sf_ev( $ev ) && sf_ev_finished( $ev ) ) { $evs[ $ev['idEvent'] ?? ( $ev['strEvent'] ?? wp_rand() ) ] = $ev; }
 			}
+		}
+		// Refuerzo por fechas: la liga recorta eventspastleague a un solo partido.
+		foreach ( sf_team_round_events( 6, 0 ) as $id => $ev ) {
+			if ( sf_ev_finished( $ev ) ) { $evs[ $id ] = $ev; }
 		}
 		$evs = array_values( $evs );
 		usort( $evs, fn( $x, $y ) => sf_ev_ts( $y ) <=> sf_ev_ts( $x ) );
@@ -579,8 +714,7 @@ add_action( 'admin_init', function() {
 function sf_settings_page() {
 	if ( ! current_user_can( 'manage_options' ) ) { return; }
 	if ( isset( $_POST['sf_flush'] ) && check_admin_referer( 'sf_flush' ) ) {
-		global $wpdb;
-		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '_transient_sf_%' OR option_name LIKE '_transient_timeout_sf_%'" );
+		sf_flush_cache();
 		echo '<div class="updated notice"><p>' . esc_html__( 'Caché limpiada.', 'hub-santa-fe' ) . '</p></div>';
 	}
 	$search_html = '';
