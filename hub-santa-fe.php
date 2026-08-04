@@ -25,7 +25,8 @@ function sf_base()      { return 'https://www.thesportsdb.com/api/v1/json/' . ra
  * 'match' = fragmentos de nombre (minúsculas, sin tildes tolerado)
  * para detectar al equipo en los partidos/tabla de la API.
  * 'theme' = clase de color: red (Santa Fe) | blue (Millonarios) | green (Nacional)
- *           | green-dark (Deportivo Cali) | red-dim (Independiente Medellín).
+ *           | green-dark (Deportivo Cali) | red-dim (Independiente Medellín)
+ *           | red-blue (Junior de Barranquilla, rojo con acento azul).
  * ------------------------------------------------------------ */
 function sf_teams() {
 	return apply_filters( 'sf_teams', array(
@@ -34,6 +35,7 @@ function sf_teams() {
 		'nacional'    => array( 'label' => 'Atlético Nacional',      'id' => 137607, 'league' => 4497, 'theme' => 'green',      'match' => array( 'atletico nacional', 'atlético nacional' ) ),
 		'cali'        => array( 'label' => 'Deportivo Cali',         'id' => 137610, 'league' => 4497, 'theme' => 'green-dark', 'match' => array( 'deportivo cali' ) ),
 		'medellin'    => array( 'label' => 'Independiente Medellín', 'id' => 137613, 'league' => 4497, 'theme' => 'red-dim',    'match' => array( 'medellin', 'medellín' ) ),
+		'junior'      => array( 'label' => 'Junior de Barranquilla', 'id' => 137615, 'league' => 4497, 'theme' => 'red-blue',   'match' => array( 'junior' ) ),
 	) );
 }
 /** Fija el equipo activo para el render actual (por el atributo equipo="…"). */
@@ -45,7 +47,9 @@ function sf_set_team( $slug ) {
 		'millos' => 'millonarios', 'atletico nacional' => 'nacional', 'atlético nacional' => 'nacional', 'atl nacional' => 'nacional',
 		'deportivo cali' => 'cali', 'deportivo-cali' => 'cali', 'depor' => 'cali', 'dcali' => 'cali',
 		'medellín' => 'medellin', 'independiente medellin' => 'medellin', 'independiente medellín' => 'medellin',
-		'dim' => 'medellin', 'poderoso' => 'medellin' );
+		'dim' => 'medellin', 'poderoso' => 'medellin',
+		'atletico junior' => 'junior', 'atlético junior' => 'junior', 'junior de barranquilla' => 'junior',
+		'junior-barranquilla' => 'junior', 'barranquilla' => 'junior', 'tiburones' => 'junior' );
 	if ( isset( $aliases[ $slug ] ) ) { $slug = $aliases[ $slug ]; }
 	$GLOBALS['sf_current'] = isset( $teams[ $slug ] ) ? $slug : 'santafe';
 }
@@ -391,14 +395,16 @@ function sf_styles() {
 	ob_start(); ?>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
 <style id="sfh-css">
-.sfh{--red:#D4111E;--red-bg:#FDEAEB;--ink:#13171F;--paper:#fff;--mist:#F1F2F4;--line:#E6E8EC;
+.sfh{--red:#D4111E;--red-bg:#FDEAEB;--red-2:var(--red);--ink:#13171F;--paper:#fff;--mist:#F1F2F4;--line:#E6E8EC;
 --text:#14181F;--dim:#6B7280;--win:#16A34A;--draw:#E0A106;--loss:#DC2626;--gold:#FFD100;
 color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-width:760px;margin:0 auto;line-height:1.45}
-/* Temas de color por equipo (redefinen el acento --red/--red-bg) */
+/* Temas de color por equipo (redefinen el acento --red/--red-bg).
+   --red-2 es el color secundario de las franjas (por defecto = --red, o sea, plano). */
 .sfh--blue{--red:#0B2C8A;--red-bg:#E9EDFB}   /* Millonarios */
 .sfh--green{--red:#0B7A3B;--red-bg:#E7F4EC}  /* Atlético Nacional */
 .sfh--green-dark{--red:#04502A;--red-bg:#E4F0E9}  /* Deportivo Cali (verde más oscuro) */
 .sfh--red-dim{--red:#E1141C;--red-bg:#FDEBEC}  /* Independiente Medellín (rojo DIM) */
+.sfh--red-blue{--red:#E1211F;--red-bg:#FDEAEA;--red-2:#123A80}  /* Junior de Barranquilla (rojo + azul) */
 .sfh *{box-sizing:border-box}
 .sfh .sfh-i{vertical-align:-2px;flex:none}
 .sfh-logo{object-fit:contain;flex:none}
@@ -407,7 +413,7 @@ color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-wid
 
 /* PRÓXIMO */
 .sfh-next{background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(16,24,40,.06)}
-.sfh-next-head{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--red);color:#fff;padding:9px 16px;font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.sfh-next-head{display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(100deg,var(--red) 0%,var(--red) 55%,var(--red-2) 100%);color:#fff;padding:9px 16px;font-size:.7rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase}
 .sfh-next-head .cd b{color:var(--gold);font-size:.95rem;margin:0 1px}
 .sfh-next-body{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;padding:22px 16px 18px}
 .sfh-nt{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;min-width:0}
@@ -422,7 +428,7 @@ color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-wid
 .sfh-meta4 .val .sfh-i{color:#9AA4B2}
 .sfh-cta{display:flex;gap:8px;padding:14px 16px;border-top:1px solid var(--line)}
 .sfh-btn{flex:1;text-align:center;text-decoration:none;font-weight:800;font-size:.76rem;letter-spacing:.03em;text-transform:uppercase;padding:11px;border-radius:9px}
-.sfh-btn--primary{background:var(--red);color:#fff}
+.sfh-btn--primary{background:linear-gradient(100deg,var(--red) 0%,var(--red) 55%,var(--red-2) 100%);color:#fff}
 .sfh-btn--ghost{background:#fff;color:var(--text);border:1px solid var(--line)}
 
 /* TABLA */
@@ -438,7 +444,7 @@ color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-wid
 .sfh-table tr.is-sf td{background:var(--red-bg)}
 .sfh-table tr.is-sf .t{color:var(--red)}
 .sfh-table tr.is-sf .sfh-rank{color:var(--red)}
-.sfh-table tr.qual .sfh-rank{box-shadow:inset 3px 0 0 var(--red);padding-left:8px}
+.sfh-table tr.qual .sfh-rank{box-shadow:inset 3px 0 0 var(--red-2);padding-left:8px}
 .sfh-cut td{padding:0;border:0}
 .sfh-cut span{display:flex;align-items:center;gap:7px;background:var(--mist);color:var(--text);font-size:.6rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:7px 14px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .sfh-cut span::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--red);flex:none}
@@ -497,7 +503,7 @@ function sf_dummy_next() {
 function sf_dummy_table() {
 	// Nombres completos para que el resaltado por nombre funcione con cualquier equipo activo.
 	$teams = array(
-		array( 'Atlético Nacional', 38 ), array( 'Millonarios', 35 ), array( 'Junior', 33 ),
+		array( 'Atlético Nacional', 38 ), array( 'Millonarios', 35 ), array( 'Atlético Junior', 33 ),
 		array( 'Tolima', 31 ), array( 'Independiente Santa Fe', 29 ), array( 'Once Caldas', 27 ),
 		array( 'Independiente Medellín', 26 ), array( 'Bucaramanga', 25 ), array( 'América', 23 ), array( 'Deportivo Cali', 22 ),
 	);
@@ -781,7 +787,7 @@ function sf_settings_page() {
 			<tr><td><code>[santafe_tabla]</code></td><td><?php esc_html_e( 'Tabla Liga BetPlay. Attrs: equipo, limite, corte (def. 8).', 'hub-santa-fe' ); ?></td></tr>
 			<tr><td><code>[santafe_resultados limite="5"]</code></td><td><?php esc_html_e( 'Últimos partidos + forma. Attrs: equipo, limite.', 'hub-santa-fe' ); ?></td></tr>
 		</tbody></table>
-		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul), "nacional" (verde), "cali" (verde oscuro) o "medellin" (rojo DIM). Ejemplo: [santafe_tabla equipo="medellin"].', 'hub-santa-fe' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul), "nacional" (verde), "cali" (verde oscuro), "medellin" (rojo DIM) o "junior" (rojo y azul). Ejemplo: [santafe_tabla equipo="junior"].', 'hub-santa-fe' ); ?></p>
 			<p class="description"><?php esc_html_e( 'Nota: TheSportsDB no tiene fichajes; esa sección es editorial. Los títulos de sección los pones con tu constructor.', 'hub-santa-fe' ); ?></p>
 	</div>
 	<?php
