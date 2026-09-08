@@ -13,9 +13,29 @@ Santa Fe. Datos de TheSportsDB (gratis, temporada actual, sin backend de pago).
 3. Inserta los shortcodes.
 
 == Shortcodes ==
-[santafe_proximo]                  Próximo partido + contador. Attrs: previa="URL", ver="URL".
-[santafe_tabla]                    Tabla Liga BetPlay. Attrs: limite, corte (def. 8).
-[santafe_resultados limite="5"]    Últimos partidos + forma.
+[santafe_proximo]                  Próximo partido + contador. Attrs: equipo, previa="URL", ver="URL".
+[santafe_tabla]                    Tabla Liga BetPlay. Attrs: equipo, limite, corte (def. 8).
+[santafe_resultados limite="5"]    Últimos partidos + forma. Attrs: equipo, limite.
+
+== Equipos (atributo equipo="…") ==
+Cada shortcode acepta equipo="…" para mostrar otro equipo con su color. Si se
+omite, o si el valor no existe, se usa "santafe".
+
+  santafe      Independiente Santa Fe   rojo (por defecto)
+  millonarios  Millonarios              azul
+  nacional     Atlético Nacional        verde
+  cali         Deportivo Cali           verde oscuro
+  medellin     Independiente Medellín   rojo DIM
+  junior       Junior de Barranquilla   rojo con acento azul
+  america      América de Cali          rojo escarlata
+
+Ejemplos:
+  [santafe_tabla equipo="america" limite="10"]
+  [santafe_proximo equipo="junior" previa="https://…"]
+
+También se aceptan alias como "santa fe", "millos", "atlético nacional",
+"deportivo cali", "dim", "atlético junior" o "américa de cali".
+Para añadir equipos sin tocar el plugin, usa el filtro sf_teams.
 
 == Endpoints usados (gratis) ==
 - eventsround.php?id=4497&r=N&s=2026  -> tabla del torneo en curso, próximo y resultados

@@ -26,7 +26,8 @@ function sf_base()      { return 'https://www.thesportsdb.com/api/v1/json/' . ra
  * para detectar al equipo en los partidos/tabla de la API.
  * 'theme' = clase de color: red (Santa Fe) | blue (Millonarios) | green (Nacional)
  *           | green-dark (Deportivo Cali) | red-dim (Independiente Medellín)
- *           | red-blue (Junior de Barranquilla, rojo con acento azul).
+ *           | red-blue (Junior de Barranquilla, rojo con acento azul)
+ *           | scarlet (América de Cali, rojo escarlata).
  * ------------------------------------------------------------ */
 function sf_teams() {
 	return apply_filters( 'sf_teams', array(
@@ -36,6 +37,7 @@ function sf_teams() {
 		'cali'        => array( 'label' => 'Deportivo Cali',         'id' => 137610, 'league' => 4497, 'theme' => 'green-dark', 'match' => array( 'deportivo cali' ) ),
 		'medellin'    => array( 'label' => 'Independiente Medellín', 'id' => 137613, 'league' => 4497, 'theme' => 'red-dim',    'match' => array( 'medellin', 'medellín' ) ),
 		'junior'      => array( 'label' => 'Junior de Barranquilla', 'id' => 137615, 'league' => 4497, 'theme' => 'red-blue',   'match' => array( 'junior' ) ),
+		'america'     => array( 'label' => 'América de Cali',        'id' => 137604, 'league' => 4497, 'theme' => 'scarlet',    'match' => array( 'america', 'américa' ) ),
 	) );
 }
 /** Fija el equipo activo para el render actual (por el atributo equipo="…"). */
@@ -49,7 +51,10 @@ function sf_set_team( $slug ) {
 		'medellín' => 'medellin', 'independiente medellin' => 'medellin', 'independiente medellín' => 'medellin',
 		'dim' => 'medellin', 'poderoso' => 'medellin',
 		'atletico junior' => 'junior', 'atlético junior' => 'junior', 'junior de barranquilla' => 'junior',
-		'junior-barranquilla' => 'junior', 'barranquilla' => 'junior', 'tiburones' => 'junior' );
+		'junior-barranquilla' => 'junior', 'barranquilla' => 'junior', 'tiburones' => 'junior',
+		'américa' => 'america', 'america de cali' => 'america', 'américa de cali' => 'america',
+		'america-de-cali' => 'america', 'américa-de-cali' => 'america', 'americadecali' => 'america',
+		'escarlatas' => 'america', 'diablos rojos' => 'america', 'la mechita' => 'america' );
 	if ( isset( $aliases[ $slug ] ) ) { $slug = $aliases[ $slug ]; }
 	$GLOBALS['sf_current'] = isset( $teams[ $slug ] ) ? $slug : 'santafe';
 }
@@ -405,6 +410,7 @@ color:var(--text);font-family:'Inter',system-ui,-apple-system,sans-serif;max-wid
 .sfh--green-dark{--red:#04502A;--red-bg:#E4F0E9}  /* Deportivo Cali (verde más oscuro) */
 .sfh--red-dim{--red:#E1141C;--red-bg:#FDEBEC}  /* Independiente Medellín (rojo DIM) */
 .sfh--red-blue{--red:#E1211F;--red-bg:#FDEAEA;--red-2:#123A80}  /* Junior de Barranquilla (rojo + azul) */
+.sfh--scarlet{--red:#E32219;--red-bg:#FDEBE8}  /* América de Cali (rojo escarlata) */
 .sfh *{box-sizing:border-box}
 .sfh .sfh-i{vertical-align:-2px;flex:none}
 .sfh-logo{object-fit:contain;flex:none}
@@ -787,7 +793,7 @@ function sf_settings_page() {
 			<tr><td><code>[santafe_tabla]</code></td><td><?php esc_html_e( 'Tabla Liga BetPlay. Attrs: equipo, limite, corte (def. 8).', 'hub-santa-fe' ); ?></td></tr>
 			<tr><td><code>[santafe_resultados limite="5"]</code></td><td><?php esc_html_e( 'Últimos partidos + forma. Attrs: equipo, limite.', 'hub-santa-fe' ); ?></td></tr>
 		</tbody></table>
-		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul), "nacional" (verde), "cali" (verde oscuro), "medellin" (rojo DIM) o "junior" (rojo y azul). Ejemplo: [santafe_tabla equipo="junior"].', 'hub-santa-fe' ); ?></p>
+		<p class="description"><?php esc_html_e( 'Parámetro equipo: "santafe" (rojo, por defecto), "millonarios" (azul), "nacional" (verde), "cali" (verde oscuro), "medellin" (rojo DIM), "junior" (rojo y azul) o "america" (rojo escarlata). Ejemplo: [santafe_tabla equipo="america"].', 'hub-santa-fe' ); ?></p>
 			<p class="description"><?php esc_html_e( 'Nota: TheSportsDB no tiene fichajes; esa sección es editorial. Los títulos de sección los pones con tu constructor.', 'hub-santa-fe' ); ?></p>
 	</div>
 	<?php
